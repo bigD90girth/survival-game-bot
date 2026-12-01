@@ -1,0 +1,192 @@
+// Emberfall Hollow — the loop: input, camera, update, draw. Also reads ?shot=
+// (day | night | craft | dusk) to stage a fixed state for a screenshot.
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+
+const Game = {
+  vw: 0,
+  vh: 0,
+  cam: { x: 0, y: 0 },
+  zoom: 1,
+  keys: {},
+  mouse: { x: 0, y: 0, down: false },
+  paused: false,
+  over: false,
+  toast: '',
+  toastT: 0,
+  time: 0,
+  wolvesSpawnedNight: 0,
+  shot: null,
+};
+
+function resize() {
+  Game.vw = window.innerWidth;
+  Game.vh = window.innerHeight;
+  canvas.width = Game.vw;
+  canvas.height = Game.vh;
+}
+window.addEventListener('resize', resize);
+resize();
+
+function showToast(text, secs) {
+  Game.toast = text;
+  Game.toastT = secs === undefined ? 4 : secs;
+}
+
+function newGame() {
+  World.scatter();
+  Player.reset();
+  Craft.reset();
+  Threat.reset();
+  DayNight.reset();
+  Game.over = false;
+  Game.paused = false;
+  Game.wolvesSpawnedNight = 0;
+  showToast('Gather by day. The wolves come at night — build a fire.', 5);
+}
+
+function applyShot(shot) {
+  Game.shot = shot;
+  if (shot === 'night') {
+    DayNight.t = 0.82;
+    Player.inv.wood = 6; Player.inv.stone = 4; Player.inv.berry = 3; Player.inv.fibre = 2;
+    Player.torchLit = true;
+    Craft.fires.push({ x: Player.x + 60, y: Player.y + 30, born: performance.now() });
+    Threat.spawnForNight(3);
+    // Stage the wolves just outside the firelight, clearly in frame and closing in.
+    const spots = [[-280, -150], [300, 130], [-150, 300]];
+    Threat.wolves.forEach((w, i) => {
+      w.x = Player.x + spots[i][0];
+      w.y = Player.y + spots[i][1];
+    });
+    showToast('', 0);
+  } else if (shot === 'craft') {
+    DayNight.t = 0.3;
+    Player.inv.wood = 8; Player.inv.stone = 5; Player.inv.berry = 4; Player.inv.fibre = 3; Player.inv.cooked = 2;
+    Craft.menuOpen = true;
+    showToast('', 0);
+  } else if (shot === 'dusk') {
+    DayNight.t = 0.62;
+    Game.zoom = 0.72;
+    Player.inv.wood = 4; Player.inv.stone = 2; Player.inv.berry = 2;
+    Craft.fires.push({ x: Player.x + 90, y: Player.y + 40, born: performance.now() });
+    showToast('', 0);
+  } else {
+    DayNight.t = 0.22;
+    Player.inv.wood = 2;
+    showToast('', 0);
+  }
+}
+
+window.addEventListener('keydown', (e) => {
+  Sfx.ensure();
+  if (e.key === 'p' || e.key === 'P' || e.key === 'Escape') { Game.paused = !Game.paused; return; }
+  if (Game.over && (e.key === 'r' || e.key === 'R')) { newGame(); return; }
+  if (Game.paused || Game.over) return;
+  Game.keys[e.key.toLowerCase()] = true;
+  if (e.key === 'e' || e.key === 'E') Player.eatOrCook();
+  if (e.key === 'c' || e.key === 'C') Craft.menuOpen = !Craft.menuOpen;
+  if (e.key === '1') Craft.tryCraft(0);
+  if (e.key === '2') Craft.tryCraft(1);
+  if (e.key === '3') Craft.tryCraft(2);
+  if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(e.key.toLowerCase())) e.preventDefault();
+});
+window.addEventListener('keyup', (e) => { Game.keys[e.key.toLowerCase()] = false; });
+
+canvas.addEventListener('mousedown', (e) => {
+  Sfx.ensure();
+  if (Game.paused || Game.over) return;
+  const wx = Game.cam.x + e.clientX / Game.zoom;
+  const wy = Game.cam.y + e.clientY / Game.zoom;
+  Gather.attempt(wx, wy);
+});
+canvas.addEventListener('mousemove', (e) => { Game.mouse.x = e.clientX; Game.mouse.y = e.clientY; });
+
+function update(dt) {
+  Game.time += dt;
+  if (Player.swing > 0) Player.swing -= dt;
+  if (Player.hurtT > 0) Player.hurtT -= dt;
+  if (Game.toastT > 0) Game.toastT -= dt;
+
+  let dx = 0, dy = 0;
+  if (Game.keys['w'] || Game.keys['arrowup']) dy -= 1;
+  if (Game.keys['s'] || Game.keys['arrowdown']) dy += 1;
+  if (Game.keys['a'] || Game.keys['arrowleft']) dx -= 1;
+  if (Game.keys['d'] || Game.keys['arrowright']) dx += 1;
+  Player.move(dx, dy, dt, Craft.walls);
+
+  const wasNight = DayNight.isNight();
+  DayNight.update(dt);
+  if (DayNight.isNight() && !wasNight) {
+    Threat.spawnForNight(2 + DayNight.day);
+    Game.wolvesSpawnedNight = DayNight.day;
+    showToast('Night falls — the wolves are out. Stay near the fire.', 4);
+  }
+  if (!DayNight.isNight() && wasNight) showToast('Dawn breaks. Day ' + DayNight.day + ' — gather while you can.', 4);
+
+  // Hunger drains; an empty belly eats health. Firelight slowly mends you.
+  Player.hunger = Math.max(0, Player.hunger - dt * 0.55);
+  if (Player.hunger <= 0) Player.hp = Math.max(0, Player.hp - dt * 1.6);
+  if (Craft.nearFire(Player.x, Player.y, 150)) Player.hp = Math.min(100, Player.hp + dt * 1.4);
+  if (Player.hp <= 0) Game.over = true;
+
+  for (const b of World.bushes) {
+    if (b.berries < 3) {
+      b.regrow -= dt;
+      if (b.regrow <= 0) { b.berries++; b.regrow = 25; }
+    }
+  }
+  Threat.update(dt, Game.time);
+  Gather.update(dt);
+  Floaters.update(dt);
+
+  const vw = Game.vw / Game.zoom, vh = Game.vh / Game.zoom;
+  Game.cam.x = Math.max(0, Math.min(World.w - vw, Player.x - vw / 2));
+  Game.cam.y = Math.max(0, Math.min(World.h - vh, Player.y - vh / 2));
+}
+
+function draw() {
+  const vw = Game.vw, vh = Game.vh;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, vw, vh);
+  ctx.setTransform(Game.zoom, 0, 0, Game.zoom, -Game.cam.x * Game.zoom, -Game.cam.y * Game.zoom);
+  const cam = { x: Game.cam.x, y: Game.cam.y };
+  const viewW = vw / Game.zoom, viewH = vh / Game.zoom;
+  World.drawGround(ctx, cam, viewW, viewH);
+
+  // Y-sorted drawables: trees, rocks, bushes, walls, fires, player, wolves.
+  const items = [];
+  for (const t of World.trees) items.push({ y: t.y, fn: () => World.drawTree(ctx, t, Game.time) });
+  for (const k of World.rocks) items.push({ y: k.y, fn: () => World.drawRock(ctx, k) });
+  for (const b of World.bushes) items.push({ y: b.y, fn: () => World.drawBush(ctx, b) });
+  items.push({ y: Player.y, fn: () => Player.draw(ctx, Game.time) });
+  for (const w of Threat.wolves) items.push({ y: w.y, fn: () => {} });
+  items.sort((a, b) => a.y - b.y);
+  Craft.draw(ctx, Game.time);
+  for (const it of items) it.fn();
+  Threat.draw(ctx, Game.time);
+  Gather.draw(ctx);
+  Floaters.draw(ctx);
+
+  // Night darkness, with light pools around fires, the torch and the player.
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  const lights = [{ x: Player.x, y: Player.y, r: Player.torchLit ? 150 : 70 }];
+  for (const f of Craft.fires) lights.push({ x: f.x, y: f.y, r: 250 });
+  DayNight.drawDarkness(ctx, vw, vh, { x: 0, y: 0 }, lights.map((l) => ({ x: (l.x - Game.cam.x) * Game.zoom, y: (l.y - Game.cam.y) * Game.zoom, r: l.r * Game.zoom })));
+
+  Hud.draw(ctx, vw, vh, Game);
+}
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  if (!Game.paused && !Game.over) update(dt);
+  draw();
+  requestAnimationFrame(loop);
+}
+
+const params = new URLSearchParams(location.search);
+newGame();
+applyShot(params.get('shot') || 'day');
+requestAnimationFrame(loop);
