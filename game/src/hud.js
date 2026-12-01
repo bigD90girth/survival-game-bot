@@ -8,6 +8,8 @@ const Hud = {
     { key: 'fibre', name: 'Fibre', color: '#8aa860' },
     { key: 'cooked', name: 'Meal', color: '#f2c14e' },
     { key: 'torch', name: 'Torch', color: '#ffb347' },
+    { key: 'meat', name: 'Meat', color: '#c98a5e' },
+    { key: 'bandage', name: 'Bandage', color: '#e8e0c8' },
   ],
 
   panel(ctx, x, y, w, h) {
@@ -52,6 +54,19 @@ const Hud = {
       ctx.beginPath(); ctx.arc(x + 14, y + 13, 8, 0, 6.283); ctx.fill();
       ctx.fillStyle = '#c98a2e';
       ctx.beginPath(); ctx.arc(x + 14, y + 13, 4, 0, 6.283); ctx.fill();
+    } else if (slot.key === 'meat') {
+      ctx.fillStyle = '#c98a5e';
+      ctx.beginPath(); ctx.ellipse(x + 14, y + 14, 10, 7, 0.3, 0, 6.283); ctx.fill();
+      ctx.fillStyle = '#8a5a34';
+      ctx.beginPath(); ctx.ellipse(x + 14, y + 13, 5, 3, 0.3, 0, 6.283); ctx.fill();
+    } else if (slot.key === 'bandage') {
+      ctx.fillStyle = '#e8e0c8';
+      ctx.fillRect(x + 6, y + 10, 16, 8);
+      ctx.strokeStyle = '#c0392b'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(x + 14, y + 12); ctx.lineTo(x + 14, y + 16); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(x + 12, y + 14); ctx.lineTo(x + 16, y + 14); ctx.stroke();
+      ctx.fillStyle = '#e8e0c8';
+      ctx.fillRect(x + 6, y + 20, 16, 8);
     } else {
       ctx.fillStyle = '#ffb347';
       ctx.beginPath(); ctx.arc(x + 14, y + 10, 6, 0, 6.283); ctx.fill();
@@ -69,6 +84,21 @@ const Hud = {
     ctx.fillText('EMBERFALL HOLLOW', 22, 30);
     this.bar(ctx, 22, 38, 210, 14, p.hp / 100, '#c0392b', 'HP ' + Math.ceil(p.hp));
     this.bar(ctx, 22, 56, 210, 14, p.hunger / 100, '#d6892e', 'HUNGER ' + Math.ceil(p.hunger));
+
+    // Goal panel: the current quest, its progress, and the score.
+    const goal = Goals.current();
+    this.panel(ctx, 12, 86, 230, 54);
+    ctx.fillStyle = '#f2c14e';
+    ctx.font = 'bold 11px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText('GOAL ' + Goals.doneCount() + '/' + Goals.list.length + '   ·   SCORE ' + Goals.score(), 22, 104);
+    ctx.fillStyle = '#f5ecd7';
+    ctx.font = '12px sans-serif';
+    if (goal) {
+      ctx.fillText(goal.text + (goal.prog() ? '  (' + goal.prog() + ')' : ''), 22, 124);
+    } else {
+      ctx.fillText('Every goal done — the Hollow is yours!', 22, 124);
+    }
 
     // Top-centre: day counter + time dial.
     this.panel(ctx, vw / 2 - 90, 12, 180, 66);
@@ -88,10 +118,10 @@ const Hud = {
     ctx.fillText(DayNight.phase().toUpperCase(), vw / 2, 76 + 0);
     ctx.fillText(DayNight.phase().toUpperCase(), vw / 2, 76);
 
-    // Top-right: inventory, six slots.
-    const iw = 6 * 46 + 12;
+    // Top-right: inventory, one slot per resource.
+    const iw = this.slots.length * 46 + 12;
     this.panel(ctx, vw - iw - 12, 12, iw, 66);
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < this.slots.length; i++) {
       const s = this.slots[i];
       const x = vw - iw - 12 + 6 + i * 46, y = 18;
       ctx.fillStyle = 'rgba(255,255,255,0.10)';
@@ -110,11 +140,11 @@ const Hud = {
 
     // Bottom: controls.
     ctx.fillStyle = 'rgba(24,20,14,0.72)';
-    ctx.fillRect(12, vh - 30, 640, 20);
+    ctx.fillRect(12, vh - 30, 820, 20);
     ctx.fillStyle = '#f5ecd7';
     ctx.font = '12px sans-serif';
     ctx.textAlign = 'left';
-    ctx.fillText('WASD move   Click gather / attack   E eat or cook   1 campfire  2 torch  3 wall   C craft menu   P pause', 20, vh - 16);
+    ctx.fillText('WASD move   Click gather / attack   E eat or cook   1 campfire  2 torch  3 wall  4 spear  5 trap  6 bandage  B use bandage   C craft   P pause', 20, vh - 16);
 
     // Craft menu.
     if (Craft.menuOpen) {
@@ -124,7 +154,7 @@ const Hud = {
       ctx.fillStyle = '#f5ecd7';
       ctx.font = 'bold 15px sans-serif';
       ctx.textAlign = 'left';
-      ctx.fillText('CRAFT  (press 1 / 2 / 3, C to close)', mx + 14, my + 22);
+      ctx.fillText('CRAFT  (press 1 – 6, C to close)', mx + 14, my + 22);
       Craft.recipes.forEach((rc, i) => {
         const y = my + 34 + i * 52;
         const ok = Craft.canAfford(rc.cost);
@@ -155,8 +185,18 @@ const Hud = {
       ctx.globalAlpha = 1;
     }
 
-    // Pause and game-over overlays.
-    if (state.over) {
+    // Pause, victory and game-over overlays.
+    if (state.won) {
+      ctx.fillStyle = 'rgba(10,8,6,0.72)';
+      ctx.fillRect(0, 0, vw, vh);
+      ctx.fillStyle = '#f2c14e';
+      ctx.font = 'bold 34px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('THE HOLLOW IS YOURS', vw / 2, vh / 2 - 10);
+      ctx.fillStyle = '#f5ecd7';
+      ctx.font = '16px sans-serif';
+      ctx.fillText('Three nights survived  ·  score ' + Goals.score() + '  ·  press R to play again', vw / 2, vh / 2 + 24);
+    } else if (state.over) {
       ctx.fillStyle = 'rgba(10,8,6,0.72)';
       ctx.fillRect(0, 0, vw, vh);
       ctx.fillStyle = '#f5ecd7';

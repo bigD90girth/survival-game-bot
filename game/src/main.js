@@ -12,6 +12,7 @@ const Game = {
   mouse: { x: 0, y: 0, down: false },
   paused: false,
   over: false,
+  won: false,
   toast: '',
   toastT: 0,
   time: 0,
@@ -39,10 +40,13 @@ function newGame() {
   Craft.reset();
   Threat.reset();
   DayNight.reset();
+  Goals.reset();
   Game.over = false;
   Game.paused = false;
+  Game.won = false;
   Game.wolvesSpawnedNight = 0;
-  showToast('Gather by day. The wolves come at night — build a fire.', 5);
+  Threat.spawnBoars(2);
+  showToast('Goal: chop 3 wood, light a fire before nightfall.', 5);
 }
 
 function applyShot(shot) {
@@ -50,19 +54,27 @@ function applyShot(shot) {
   if (shot === 'night') {
     DayNight.t = 0.82;
     Player.inv.wood = 6; Player.inv.stone = 4; Player.inv.berry = 3; Player.inv.fibre = 2;
+    Player.inv.meat = 2; Player.inv.bandage = 1; Player.hasSpear = true;
     Player.torchLit = true;
     Craft.fires.push({ x: Player.x + 60, y: Player.y + 30, born: performance.now() });
+    Craft.traps.push({ x: Player.x + 130, y: Player.y + 90 });
     Threat.spawnForNight(3);
     // Stage the wolves just outside the firelight, clearly in frame and closing in.
+    // The first is the scarred alpha, bigger and bolder than the pack.
     const spots = [[-280, -150], [300, 130], [-150, 300]];
     Threat.wolves.forEach((w, i) => {
       w.x = Player.x + spots[i][0];
       w.y = Player.y + spots[i][1];
     });
+    if (Threat.wolves[0]) {
+      Threat.wolves[0].alpha = true;
+      Threat.wolves[0].hp = 6; Threat.wolves[0].dmg = 14;
+    }
     showToast('', 0);
   } else if (shot === 'craft') {
     DayNight.t = 0.3;
     Player.inv.wood = 8; Player.inv.stone = 5; Player.inv.berry = 4; Player.inv.fibre = 3; Player.inv.cooked = 2;
+    Player.inv.meat = 2; Player.inv.bandage = 1; Player.hasSpear = true;
     Craft.menuOpen = true;
     showToast('', 0);
   } else if (shot === 'dusk') {
@@ -70,10 +82,20 @@ function applyShot(shot) {
     Game.zoom = 0.72;
     Player.inv.wood = 4; Player.inv.stone = 2; Player.inv.berry = 2;
     Craft.fires.push({ x: Player.x + 90, y: Player.y + 40, born: performance.now() });
+    Threat.boars.push({
+      x: Player.x + 220, y: Player.y + 130, hp: 4, speed: 68,
+      dir: 2.4, dirT: 3, state: 'wander', stateT: 0, cx: 0, cy: 0,
+      atk: 0, kx: 0, ky: 0, phase: 1.2,
+    });
     showToast('', 0);
   } else {
     DayNight.t = 0.22;
     Player.inv.wood = 2;
+    Threat.boars.push({
+      x: Player.x + 260, y: Player.y - 110, hp: 4, speed: 68,
+      dir: 0.6, dirT: 3, state: 'wander', stateT: 0, cx: 0, cy: 0,
+      atk: 0, kx: 0, ky: 0, phase: 0.4,
+    });
     showToast('', 0);
   }
 }
@@ -81,14 +103,18 @@ function applyShot(shot) {
 window.addEventListener('keydown', (e) => {
   Sfx.ensure();
   if (e.key === 'p' || e.key === 'P' || e.key === 'Escape') { Game.paused = !Game.paused; return; }
-  if (Game.over && (e.key === 'r' || e.key === 'R')) { newGame(); return; }
-  if (Game.paused || Game.over) return;
+  if ((Game.over || Game.won) && (e.key === 'r' || e.key === 'R')) { newGame(); return; }
+  if (Game.paused || Game.over || Game.won) return;
   Game.keys[e.key.toLowerCase()] = true;
   if (e.key === 'e' || e.key === 'E') Player.eatOrCook();
+  if (e.key === 'b' || e.key === 'B') Craft.useBandage();
   if (e.key === 'c' || e.key === 'C') Craft.menuOpen = !Craft.menuOpen;
   if (e.key === '1') Craft.tryCraft(0);
   if (e.key === '2') Craft.tryCraft(1);
   if (e.key === '3') Craft.tryCraft(2);
+  if (e.key === '4') Craft.tryCraft(3);
+  if (e.key === '5') Craft.tryCraft(4);
+  if (e.key === '6') Craft.tryCraft(5);
   if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(e.key.toLowerCase())) e.preventDefault();
 });
 window.addEventListener('keyup', (e) => { Game.keys[e.key.toLowerCase()] = false; });
@@ -122,13 +148,23 @@ function update(dt) {
     Game.wolvesSpawnedNight = DayNight.day;
     showToast('Night falls — the wolves are out. Stay near the fire.', 4);
   }
-  if (!DayNight.isNight() && wasNight) showToast('Dawn breaks. Day ' + DayNight.day + ' — gather while you can.', 4);
+  if (!DayNight.isNight() && wasNight) {
+    showToast('Dawn breaks. Day ' + DayNight.day + ' — gather while you can.', 4);
+    if (Threat.boars.length < 3) Threat.spawnBoars(3 - Threat.boars.length);
+  }
 
   // Hunger drains; an empty belly eats health. Firelight slowly mends you.
   Player.hunger = Math.max(0, Player.hunger - dt * 0.55);
   if (Player.hunger <= 0) Player.hp = Math.max(0, Player.hp - dt * 1.6);
   if (Craft.nearFire(Player.x, Player.y, 150)) Player.hp = Math.min(100, Player.hp + dt * 1.4);
   if (Player.hp <= 0) Game.over = true;
+
+  // Quests complete as their conditions are met; finishing all seven wins the game.
+  Goals.check();
+  if (Goals.allDone() && !Game.won) {
+    Game.won = true;
+    Sfx.chime();
+  }
 
   for (const b of World.bushes) {
     if (b.berries < 3) {
@@ -173,6 +209,8 @@ function draw() {
   const lights = [{ x: Player.x, y: Player.y, r: Player.torchLit ? 150 : 70 }];
   for (const f of Craft.fires) lights.push({ x: f.x, y: f.y, r: 250 });
   DayNight.drawDarkness(ctx, vw, vh, { x: 0, y: 0 }, lights.map((l) => ({ x: (l.x - Game.cam.x) * Game.zoom, y: (l.y - Game.cam.y) * Game.zoom, r: l.r * Game.zoom })));
+  // Fireflies glow above the dark.
+  World.drawFireflies(ctx, Game.cam, vw, vh, Game.time, DayNight.darkness());
 
   Hud.draw(ctx, vw, vh, Game);
 }
@@ -181,7 +219,7 @@ let last = performance.now();
 function loop(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
-  if (!Game.paused && !Game.over) update(dt);
+  if (!Game.paused && !Game.over && !Game.won) update(dt);
   draw();
   requestAnimationFrame(loop);
 }

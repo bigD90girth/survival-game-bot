@@ -39,20 +39,36 @@ const Gather = {
     ctx.globalAlpha = 1;
   },
 
-  // A click at world point (wx, wy): hit the nearest wolf, else the nearest
-  // resource in reach, else a whiff. Returns true when something was hit.
+  // A click at world point (wx, wy): hit the nearest wolf or boar, else the
+  // nearest resource in reach, else a whiff. A spear reaches further and hits harder.
   attempt(wx, wy) {
     Player.swing = 0.35;
-    const wolf = Threat.nearestWolf(wx, wy, 95);
+    const reach = Player.hasSpear ? 125 : 95;
+    const dmg = Player.hasSpear ? 2 : 1;
+    const wolf = Threat.nearestWolf(wx, wy, reach);
     if (wolf) {
-      wolf.hp -= 1;
+      wolf.hp -= dmg;
       wolf.kx = (wolf.x - Player.x) * 0.9; wolf.ky = (wolf.y - Player.y) * 0.9;
       this.spawn(wolf.x, wolf.y, '#c8ccd4', 8);
       Sfx.chop();
-      if (wolf.hp <= 0) Threat.kill(wolf);
+      if (wolf.hp <= 0) { Stats.kills++; Threat.kill(wolf); }
       return true;
     }
-    let best = null, bestD = 95, bestKind = '';
+    let bestB = null, bestBD = reach;
+    for (const b of Threat.boars) {
+      const d = Math.hypot(wx - b.x, wy - b.y);
+      if (d < bestBD) { bestB = b; bestBD = d; }
+    }
+    if (bestB) {
+      bestB.hp -= dmg;
+      bestB.kx = (bestB.x - Player.x) * 0.9; bestB.ky = (bestB.y - Player.y) * 0.9;
+      bestB.state = 'wander';
+      this.spawn(bestB.x, bestB.y, '#a9804e', 8);
+      Sfx.chop();
+      if (bestB.hp <= 0) Threat.killBoar(bestB);
+      return true;
+    }
+    let best = null, bestD = reach, bestKind = '';
     for (const t of World.trees) {
       const d = Math.hypot(wx - t.x, wy - t.y);
       if (d < bestD) { best = t; bestD = d; bestKind = 'tree'; }
@@ -73,11 +89,13 @@ const Gather = {
     if (bestKind === 'tree') {
       best.hp--;
       Player.inv.wood++;
+      Stats.wood++;
       this.spawn(best.x, best.y - 10, '#a9804e', 7);
       Floaters.add(best.x, best.y - 40, '+1 wood', '#e8c98a');
       Sfx.chop();
       if (best.hp <= 0) {
         Player.inv.wood += 2;
+        Stats.wood += 2;
         Floaters.add(best.x, best.y - 56, '+2 wood (felled)', '#e8c98a');
         World.trees.splice(World.trees.indexOf(best), 1);
       }
