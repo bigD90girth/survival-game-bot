@@ -21,11 +21,13 @@ const World = {
   patches: [],
   pond: { x: 560, y: 420, r: 130 },
   fireflies: [],
+  glowcaps: [],
   rng: mulberry32(20261201),
 
   scatter() {
     this.trees = []; this.rocks = []; this.bushes = [];
     this.grass = []; this.flowers = []; this.patches = [];
+    this.glowcaps = [];
     const r = this.rng;
     const far = (x, y) => Math.hypot(x - 1200, y - 900) > 120;
     const dry = (x, y) => Math.hypot(x - this.pond.x, y - this.pond.y) > this.pond.r + 30;
@@ -47,6 +49,20 @@ const World = {
     this.fireflies = [];
     for (let i = 0; i < 42; i++) {
       this.fireflies.push({ x: r() * this.w, y: r() * this.h, ph: r() * 6.28, sp: 0.4 + r() * 0.8 });
+    }
+    this.spawnGlowcaps(6);
+  },
+
+  // Glowcap mushrooms: pale teal caps that shine at night. A reason to leave
+  // the fire after dark — each one eats for +30 hunger and +10 health. A few
+  // more sprout every dawn.
+  spawnGlowcaps(n) {
+    const r = this.rng;
+    for (let i = 0; i < n; i++) {
+      const x = 80 + r() * (this.w - 160), y = 80 + r() * (this.h - 160);
+      if (Math.hypot(x - 1200, y - 900) > 120 && Math.hypot(x - this.pond.x, y - this.pond.y) > this.pond.r + 30) {
+        this.glowcaps.push({ x, y, ph: r() * 6.28 });
+      }
     }
   },
 
@@ -101,6 +117,22 @@ const World = {
       ctx.moveTo(g.x, g.y); ctx.lineTo(g.x, g.y - g.h - 3);
       ctx.moveTo(g.x + 4, g.y); ctx.lineTo(g.x + 2, g.y - g.h);
       ctx.stroke();
+    }
+    // Glowcaps: pale teal mushrooms, their halo brightening as the dark deepens.
+    const dark = (typeof DayNight !== 'undefined') ? DayNight.darkness() : 0;
+    for (const m of this.glowcaps) {
+      if (m.x < cam.x || m.x > cam.x + vw || m.y < cam.y || m.y > cam.y + vh) continue;
+      ctx.globalAlpha = 0.25 + dark * 0.55;
+      ctx.fillStyle = '#7fe0c3';
+      ctx.beginPath(); ctx.arc(m.x, m.y - 6, 12 + dark * 6, 0, 6.283); ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = '#e8e0c8';
+      ctx.fillRect(m.x - 2, m.y - 8, 4, 9);
+      ctx.fillStyle = '#7fe0c3';
+      ctx.beginPath(); ctx.arc(m.x, m.y - 8, 7, Math.PI, 0); ctx.fill();
+      ctx.fillStyle = '#4aa88a';
+      ctx.beginPath(); ctx.arc(m.x - 3, m.y - 10, 1.6, 0, 6.283); ctx.fill();
+      ctx.beginPath(); ctx.arc(m.x + 3, m.y - 11, 1.6, 0, 6.283); ctx.fill();
     }
   },
 

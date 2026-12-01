@@ -70,11 +70,17 @@ function applyShot(shot) {
       Threat.wolves[0].alpha = true;
       Threat.wolves[0].hp = 6; Threat.wolves[0].dmg = 14;
     }
+    // Two bats fluttering in, and a glowcap mushroom glowing near the fire.
+    Threat.bats.push(
+      { x: Player.x - 220, y: Player.y - 140, hp: 1, speed: 150, dmg: 5, atk: 0, phase: 0.5, wob: 0.8 },
+      { x: Player.x + 210, y: Player.y + 110, hp: 1, speed: 150, dmg: 5, atk: 0, phase: 2.1, wob: 0.7 },
+    );
+    World.glowcaps.push({ x: Player.x - 170, y: Player.y + 180, ph: 1.0 });
     showToast('', 0);
   } else if (shot === 'craft') {
     DayNight.t = 0.3;
     Player.inv.wood = 8; Player.inv.stone = 5; Player.inv.berry = 4; Player.inv.fibre = 3; Player.inv.cooked = 2;
-    Player.inv.meat = 2; Player.inv.bandage = 1; Player.hasSpear = true;
+    Player.inv.meat = 2; Player.inv.bandage = 1; Player.inv.glowcap = 1; Player.hasSpear = true;
     Craft.menuOpen = true;
     showToast('', 0);
   } else if (shot === 'dusk') {
@@ -82,6 +88,7 @@ function applyShot(shot) {
     Game.zoom = 0.72;
     Player.inv.wood = 4; Player.inv.stone = 2; Player.inv.berry = 2;
     Craft.fires.push({ x: Player.x + 90, y: Player.y + 40, born: performance.now() });
+    Threat.bats.push({ x: Player.x - 260, y: Player.y - 180, hp: 1, speed: 150, dmg: 5, atk: 0, phase: 1.3, wob: 0.9 });
     Threat.boars.push({
       x: Player.x + 220, y: Player.y + 130, hp: 4, speed: 68,
       dir: 2.4, dirT: 3, state: 'wander', stateT: 0, cx: 0, cy: 0,
@@ -146,15 +153,17 @@ function update(dt) {
   if (DayNight.isNight() && !wasNight) {
     Threat.spawnForNight(2 + DayNight.day);
     Game.wolvesSpawnedNight = DayNight.day;
-    showToast('Night falls — the wolves are out. Stay near the fire.', 4);
+    showToast('Night falls — wolves and bats are out. Stay near the fire.', 4);
   }
   if (!DayNight.isNight() && wasNight) {
     showToast('Dawn breaks. Day ' + DayNight.day + ' — gather while you can.', 4);
     if (Threat.boars.length < 3) Threat.spawnBoars(3 - Threat.boars.length);
+    // Fresh glowcaps sprout with the dawn, so the night harvest renews.
+    if (World.glowcaps.length < 6) World.spawnGlowcaps(2);
   }
 
   // Hunger drains; an empty belly eats health. Firelight slowly mends you.
-  Player.hunger = Math.max(0, Player.hunger - dt * 0.55);
+  Player.hunger = Math.max(0, Player.hunger - dt * 0.7);
   if (Player.hunger <= 0) Player.hp = Math.max(0, Player.hp - dt * 1.6);
   if (Craft.nearFire(Player.x, Player.y, 150)) Player.hp = Math.min(100, Player.hp + dt * 1.4);
   if (Player.hp <= 0) Game.over = true;

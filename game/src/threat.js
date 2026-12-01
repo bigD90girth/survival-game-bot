@@ -1,12 +1,14 @@
 // Emberfall Hollow — the threat: wolves that hunt at night, held back by firelight;
-// boars that roam by day and charge anything that comes too close; and from
-// night 2, a scarred alpha wolf that hits harder and does not scare easily.
+// boars that roam by day and charge anything that comes too close; bats that
+// flutter in from night 1, fast and erratic; and from night 2, a scarred alpha
+// wolf that hits harder and does not scare easily.
 const Threat = {
   wolves: [],
   boars: [],
+  bats: [],
   growlT: 0,
 
-  reset() { this.wolves = []; this.boars = []; this.growlT = 0; },
+  reset() { this.wolves = []; this.boars = []; this.bats = []; this.growlT = 0; },
 
   spawnForNight(count) {
     for (let i = 0; i < count; i++) {
@@ -30,6 +32,20 @@ const Threat = {
       Floaters.add(Player.x, Player.y - 40, 'something big is out there…', '#e8e0c8');
     }
     Sfx.growl();
+    // Bats come with the dark from night 1: fast, erratic, one swing each.
+    this.spawnBats(2 + DayNight.day);
+  },
+
+  spawnBats(count) {
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * 6.283, d = 380 + Math.random() * 180;
+      this.bats.push({
+        x: Player.x + Math.cos(a) * d,
+        y: Player.y + Math.sin(a) * d,
+        hp: 1, speed: 150, dmg: 5,
+        atk: 0, phase: Math.random() * 6.283, wob: 0.6 + Math.random() * 0.8,
+      });
+    }
   },
 
   // Two boars wander the hollow by day. They keep to themselves until you
@@ -65,11 +81,36 @@ const Threat = {
     return best;
   },
 
+  nearestBat(wx, wy, rad) {
+    let best = null, bestD = rad;
+    for (const b of this.bats) {
+      const d = Math.hypot(wx - b.x, wy - b.y);
+      if (d < bestD) { best = b; bestD = d; }
+    }
+    return best;
+  },
+
+  killBat(bat) {
+    const i = this.bats.indexOf(bat);
+    if (i >= 0) this.bats.splice(i, 1);
+    Stats.bats++;
+    Gather.spawn(bat.x, bat.y, '#3a3a46', 8);
+    Floaters.add(bat.x, bat.y - 20, 'bat down', '#c8ccd4');
+    Sfx.wolfDie();
+  },
+
   kill(wolf) {
     const i = this.wolves.indexOf(wolf);
     if (i >= 0) this.wolves.splice(i, 1);
-    Gather.spawn(wolf.x, wolf.y, '#6a6a72', 12);
-    Floaters.add(wolf.x, wolf.y - 24, 'wolf down', '#c8ccd4');
+    if (wolf.alpha) {
+      Stats.alpha++;
+      Gather.spawn(wolf.x, wolf.y, '#ff8c2a', 16);
+      Floaters.add(wolf.x, wolf.y - 24, 'ALPHA DOWN  +50', '#ff8c2a');
+      Sfx.chime();
+    } else {
+      Gather.spawn(wolf.x, wolf.y, '#6a6a72', 12);
+      Floaters.add(wolf.x, wolf.y - 24, 'wolf down', '#c8ccd4');
+    }
     Sfx.wolfDie();
   },
 
@@ -123,6 +164,22 @@ const Threat = {
       if (d < 34 && w.atk <= 0) {
         w.atk = 1.1;
         Player.hurt(w.dmg, w.x, w.y);
+      }
+    }
+
+    // Bats: weave toward the player on a sine wobble, too fast to trap —
+    // they fly over spike traps. One axe swing each.
+    for (const b of this.bats) {
+      b.atk -= dt;
+      const dx = Player.x - b.x, dy = Player.y - b.y;
+      const d = Math.hypot(dx, dy) || 1;
+      const wob = Math.sin(time * 6 + b.phase) * b.wob;
+      const px = -dy / d, py = dx / d;
+      b.x += ((dx / d) + px * wob) * b.speed * dt;
+      b.y += ((dy / d) + py * wob) * b.speed * dt;
+      if (d < 30 && b.atk <= 0) {
+        b.atk = 1.0;
+        Player.hurt(b.dmg, b.x, b.y);
       }
     }
 
@@ -206,6 +263,29 @@ const Threat = {
       ctx.beginPath(); ctx.arc(19, -5, 2, 0, 6.283); ctx.fill();
       ctx.fillStyle = '#3c3c46';
       ctx.beginPath(); ctx.ellipse(24, 0, 5, 3, 0, 0, 6.283); ctx.fill();
+      ctx.restore();
+    }
+    // Bats: small dark bodies, wings beating fast, red eyes in the dark.
+    for (const b of this.bats) {
+      const flap = Math.sin(time * 22 + b.phase);
+      const ang = Math.atan2(Player.y - b.y, Player.x - b.x);
+      ctx.save();
+      ctx.translate(b.x, b.y);
+      ctx.rotate(ang);
+      ctx.fillStyle = 'rgba(0,0,0,0.28)';
+      ctx.beginPath(); ctx.ellipse(0, 8, 8, 3, 0, 0, 6.283); ctx.fill();
+      ctx.fillStyle = '#2c2c34';
+      for (const s of [-1, 1]) {
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(-8, s * (10 + flap * 6));
+        ctx.lineTo(-16, s * (4 + flap * 3));
+        ctx.lineTo(-6, s * 3);
+        ctx.closePath(); ctx.fill();
+      }
+      ctx.beginPath(); ctx.ellipse(0, 0, 8, 5, 0, 0, 6.283); ctx.fill();
+      ctx.fillStyle = '#e23a3a';
+      ctx.beginPath(); ctx.arc(5, -2, 1.6, 0, 6.283); ctx.fill();
       ctx.restore();
     }
     for (const b of this.boars) {

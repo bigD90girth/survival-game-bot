@@ -41,6 +41,7 @@ const Craft = {
       Floaters.add(wx, wy - 26, 'wall raised', '#e8c98a');
     } else if (index === 3) {
       Player.hasSpear = true;
+      Stats.spears++;
       Floaters.add(Player.x, Player.y - 30, 'spear ready', '#c8ccd4');
     } else if (index === 4) {
       const tx = Player.x + Player.face * 52, ty = Player.y + 10;

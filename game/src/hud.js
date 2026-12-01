@@ -1,5 +1,5 @@
 // Emberfall Hollow — the HUD: health and hunger bars, day counter, time dial,
-// six inventory slots and the craft menu, all in the hollow's own wood-and-cream style.
+// nine inventory slots and the craft menu, all in the hollow's own wood-and-cream style.
 const Hud = {
   slots: [
     { key: 'wood', name: 'Wood', color: '#a9804e' },
@@ -10,6 +10,7 @@ const Hud = {
     { key: 'torch', name: 'Torch', color: '#ffb347' },
     { key: 'meat', name: 'Meat', color: '#c98a5e' },
     { key: 'bandage', name: 'Bandage', color: '#e8e0c8' },
+    { key: 'glowcap', name: 'Glow', color: '#7fe0c3' },
   ],
 
   panel(ctx, x, y, w, h) {
@@ -67,6 +68,11 @@ const Hud = {
       ctx.beginPath(); ctx.moveTo(x + 12, y + 14); ctx.lineTo(x + 16, y + 14); ctx.stroke();
       ctx.fillStyle = '#e8e0c8';
       ctx.fillRect(x + 6, y + 20, 16, 8);
+    } else if (slot.key === 'glowcap') {
+      ctx.fillStyle = '#e8e0c8';
+      ctx.fillRect(x + 12, y + 16, 4, 9);
+      ctx.fillStyle = '#7fe0c3';
+      ctx.beginPath(); ctx.arc(x + 14, y + 15, 8, Math.PI, 0); ctx.fill();
     } else {
       ctx.fillStyle = '#ffb347';
       ctx.beginPath(); ctx.arc(x + 14, y + 10, 6, 0, 6.283); ctx.fill();

@@ -12,14 +12,14 @@ const Player = {
   hurtT: 0,
   torchLit: false,
   hasSpear: false,
-  inv: { wood: 0, stone: 0, berry: 0, fibre: 0, cooked: 0, torch: 0, meat: 0, bandage: 0 },
+  inv: { wood: 0, stone: 0, berry: 0, fibre: 0, cooked: 0, torch: 0, meat: 0, bandage: 0, glowcap: 0 },
   speed: 185,
 
   reset() {
     this.x = 1200; this.y = 900;
     this.hp = 100; this.hunger = 100;
     this.face = 1; this.swing = 0; this.hurtT = 0; this.torchLit = false; this.hasSpear = false;
-    this.inv = { wood: 0, stone: 0, berry: 0, fibre: 0, cooked: 0, torch: 0, meat: 0, bandage: 0 };
+    this.inv = { wood: 0, stone: 0, berry: 0, fibre: 0, cooked: 0, torch: 0, meat: 0, bandage: 0, glowcap: 0 };
   },
 
   move(dx, dy, dt, walls) {
@@ -63,6 +63,12 @@ const Player = {
       this.hp = Math.min(100, this.hp + 8);
       Sfx.eat();
       Floaters.add(this.x, this.y - 30, '+55 food', '#f2c14e');
+    } else if (this.inv.glowcap > 0) {
+      this.inv.glowcap--;
+      this.hunger = Math.min(100, this.hunger + 30);
+      this.hp = Math.min(100, this.hp + 10);
+      Sfx.eat();
+      Floaters.add(this.x, this.y - 30, '+30 food +10 HP', '#7fe0c3');
     } else if (this.inv.meat > 0) {
       this.inv.meat--;
       this.hunger = Math.min(100, this.hunger + 12);

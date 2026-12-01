@@ -68,6 +68,28 @@ const Gather = {
       if (bestB.hp <= 0) Threat.killBoar(bestB);
       return true;
     }
+    // Bats: one swing each, and they drop nothing — the reward is the quiet.
+    const bat = Threat.nearestBat(wx, wy, reach);
+    if (bat) {
+      this.spawn(bat.x, bat.y, '#3a3a46', 8);
+      Sfx.chop();
+      Threat.killBat(bat);
+      return true;
+    }
+    // Glowcap mushrooms: a night harvest, worth more than a berry.
+    let bestM = null, bestMD = reach;
+    for (const m of World.glowcaps) {
+      const d = Math.hypot(wx - m.x, wy - m.y);
+      if (d < bestMD) { bestM = m; bestMD = d; }
+    }
+    if (bestM) {
+      World.glowcaps.splice(World.glowcaps.indexOf(bestM), 1);
+      Player.inv.glowcap++;
+      this.spawn(bestM.x, bestM.y - 6, '#7fe0c3', 7);
+      Floaters.add(bestM.x, bestM.y - 30, '+1 glowcap', '#7fe0c3');
+      Sfx.pickup();
+      return true;
+    }
     let best = null, bestD = reach, bestKind = '';
     for (const t of World.trees) {
       const d = Math.hypot(wx - t.x, wy - t.y);
